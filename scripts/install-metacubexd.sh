@@ -1,32 +1,64 @@
 #!/bin/sh
-# install-metacubexd.sh [release-tag]
+# install-metacubexd.sh [version]
 #
-# Fetches the static MetaCubeXD build and serves it from /www/metacubexd/.
-# It is a pure SPA: no daemon, no extra RAM. It talks to the Clash API that
-# sing-box already exposes (see docs/02-proxy.md for the secret setup).
+# Installs the pinned MetaCubeXD static build under /www/metacubexd/ for the
+# LuCI "Services -> Sing-box panel" entry. The SPA talks to /cgi-bin/sbapi
+# (the session-checked proxy from install-panel.sh), never to the Clash API
+# port, so it works over the same SSH tunnel as LuCI itself.
+#
+# Run from the repository root on the router. Idempotent: re-running with the
+# same version keeps the extracted build and only refreshes the bootstrap.
 
 set -eu
 
 VER="${1:-v1.278.1}"
-URL="https://github.com/MetaCubeX/metacubexd/releases/download/${VER}/compressed-dist.tgz"
-TMP=/tmp/metacubexd.tgz
+CONFIG_REV=20261201b
 DEST=/www/metacubexd
+TMP=/tmp/metacubexd.tgz
+SRC=config/luci-app-singbox-panel/htdocs/metacubexd
+
+[ -f "$SRC/config.js" ] || { echo "run from the repository root" >&2; exit 1; }
 
 LAN=$(uci -q get network.lan.ipaddr | cut -d/ -f1)
 [ -n "$LAN" ] || LAN=192.168.8.1
 
-curl -fsSL -o "$TMP" "$URL" || { echo "download failed: $URL" >&2; exit 1; }
+if [ "$(cat "$DEST/.version" 2>/dev/null)" != "$VER" ]; then
+    echo "downloading MetaCubeXD $VER ..."
+    curl -fsSL -o "$TMP" "$URL" || { echo "download failed: $URL" >&2; exit 1; }
+    rm -rf "$DEST"
+    mkdir -p "$DEST"
+    tar -xzf "$TMP" -C "$DEST"
+    rm -f "$TMP"
+    printf '%s\n' "$VER" > "$DEST/.version"
+fi
 
-rm -rf "$DEST" && mkdir -p "$DEST"
-tar -xzf "$TMP" -C "$DEST"
-rm -f "$TMP"
+# The build ships a Workbox precache worker; a cached shell would keep loading
+# an outdated dashboard. Replace it with a cache-clearing stub that never
+# intercepts requests, and drop the Workbox runtime.
+rm -f "$DEST"/workbox-*.js
+cat > "$DEST/sw.js" <<'SW'
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) await caches.delete(key);
+    await self.clients.claim();
+  })());
+});
+SW
+chmod 644 "$DEST/sw.js"
 
-cat > "$DEST/config.js" <<CONF
-window.__METACUBEXD_CONFIG__ = {
-  defaultBackendURL: 'http://${LAN}:9090',
-  githubToken: '',
-}
-CONF
+# Endpoint pinning + HTTP streams for the live sockets + LuCI login guard.
+cp "$SRC/config.js" "$DEST/config.js"
+chmod 644 "$DEST/config.js"
 
-echo "installed: http://${LAN}/metacubexd/"
-echo "backend  : http://${LAN}:9090 (secret: /etc/sing-box/clash.secret)"
+# The shell is served with only Last-Modified/ETag, so browsers may use a
+# heuristic cache. A versioned URL makes an updated bootstrap take effect
+# immediately; bump CONFIG_REV whenever config.js changes.
+for f in index.html 200.html; do
+    [ -f "$DEST/$f" ] || continue
+    sed -i "s#src=\"config.js[^\"]*\"#src=\"config.js?$CONFIG_REV\"#" "$DEST/$f"
+done
+
+echo "installed: http://${LAN}/metacubexd/ (entry: Services -> Sing-box panel)"
+echo "backend  : same-origin /cgi-bin/sbapi, LuCI session required"
+echo "overlay  : $(du -sk "$DEST" | cut -f1) KiB in $DEST"

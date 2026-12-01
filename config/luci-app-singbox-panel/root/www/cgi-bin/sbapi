@@ -1,44 +1,67 @@
 #!/bin/sh
-# sbapi — same-origin proxy to the local Clash API for the Sing-box LuCI panel.
+# sbapi — same-origin, session-checked proxy to the sing-box Clash API.
 #
-# Why: the panel is served from the router, but the Clash API listens on
-# 127.0.0.1:9090. Proxying through the web server means the browser never needs
-# to know the API port or the bearer secret, and it works over any port
-# forward / VPN that already reaches LuCI.
+# The Sing-box LuCI panel (MetaCubeXD) is served from the router, but the
+# Clash API listens on 127.0.0.1:9090. Proxying through the web server means
+# the browser never learns the API port or its bearer secret, and the panel
+# works over any port forward / VPN that already reaches LuCI.
 #
-# Auth: the caller must present a valid LuCI session cookie (sysauth_http).
+# Auth: the caller must present a LuCI session (`sbsid`, planted by the bridge
+# view, or the `sysauth_http` cookie). The session is validated through ubus on
+# every request, so the cookie cannot bypass LuCI authentication.
+#
+# Streaming: /logs, /traffic and /memory are newline-delimited JSON on the
+# upstream API and are relayed as they arrive (curl -N). uhttpd cannot upgrade
+# a CGI request to WebSocket, so MetaCubeXD's live sockets use this path.
 
 API=http://127.0.0.1:9090
 SECRET_FILE=/etc/sing-box/clash.secret
 
+reason() {
+    case "$1" in
+        200) echo "OK" ;;
+        201) echo "Created" ;;
+        204) echo "No Content" ;;
+        400) echo "Bad Request" ;;
+        401) echo "Unauthorized" ;;
+        403) echo "Forbidden" ;;
+        404) echo "Not Found" ;;
+        405) echo "Method Not Allowed" ;;
+        409) echo "Conflict" ;;
+        429) echo "Too Many Requests" ;;
+        500) echo "Internal Server Error" ;;
+        502) echo "Bad Gateway" ;;
+        503) echo "Service Unavailable" ;;
+        *)   echo "Response" ;;
+    esac
+}
+
 respond() {
-    printf 'Status: %s\r\n' "$1"
+    printf 'Status: %s %s\r\n' "$1" "$(reason "$1")"
     printf 'Content-Type: application/json\r\n'
     printf 'Cache-Control: no-store\r\n'
     printf 'X-Content-Type-Options: nosniff\r\n\r\n'
 }
 
 # --- session check ---------------------------------------------------------
-cookie="${HTTP_X_LUCI_SESSION:-}"
-
-OLDIFS=$IFS
+session=""
 IFS=';'
 for part in ${HTTP_COOKIE:-}; do
-    part=$(echo "$part" | tr -d ' ')
+    part=${part# }
     case "$part" in
-        sysauth_http=*) cookie=${part#sysauth_http=} ;;
-        sbsid=*) cookie=${part#sbsid=} ;;
+        sbsid=*) session=${part#sbsid=} ;;
+        sysauth_http=*) session=${part#sysauth_http=} ;;
     esac
 done
-IFS=$OLDIFS
+unset IFS
 
-if [ -z "$cookie" ]; then
+if [ -z "$session" ]; then
     respond 401
     echo '{"message":"no session"}'
     exit 0
 fi
 
-if ! ubus call session get "{\"ubus_rpc_session\":\"$cookie\"}" 2>/dev/null | grep -q '"username"'; then
+if ! ubus call session get "{\"ubus_rpc_session\":\"$session\"}" 2>/dev/null | grep -q '"username"'; then
     respond 401
     echo '{"message":"invalid session"}'
     exit 0
@@ -59,28 +82,36 @@ if [ -n "${QUERY_STRING:-}" ]; then
     target="$target?$QUERY_STRING"
 fi
 
+auth_header=""
+[ -n "$secret" ] && auth_header="Authorization: Bearer $secret"
+
 # streaming endpoints: let the client read as it arrives
 case "$path" in
     /logs*|/traffic*|/memory*)
-        printf 'Status: 200\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
-        exec curl -sN -H "Authorization: Bearer $secret" "$target"
+        printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+        exec curl -sN -H "$auth_header" "$target"
         ;;
 esac
 
+in="/tmp/sbapi.in.$$"
+out="/tmp/sbapi.out.$$"
+trap 'rm -f "$in" "$out"' EXIT
+
 len="${CONTENT_LENGTH:-0}"
-body=""
-if [ "$len" -gt 0 ] 2>/dev/null; then
-    body=$(dd bs=1 count="$len" 2>/dev/null)
+case "$len" in
+    ''|*[!0-9]*) len=0 ;;
+esac
+if [ "$len" -gt 0 ]; then
+    dd bs=1 count="$len" of="$in" 2>/dev/null
 fi
 
-tmp="/tmp/sbapi.$$"
-code=$(curl -s -m 15 -X "$method" \
-    -H "Authorization: Bearer $secret" \
-    -H "Content-Type: application/json" \
-    ${body:+--data-binary "$body"} \
-    -o "$tmp" -w '%{http_code}' "$target" 2>/dev/null)
+set -- -s -m 15 -X "$method" -H "$auth_header" \
+    -H "Content-Type: ${CONTENT_TYPE:-application/json}"
+[ -f "$in" ] && set -- "$@" --data-binary "@$in"
 
+code=$(curl "$@" -o "$out" -w '%{http_code}' "$target" 2>/dev/null)
 [ -n "$code" ] || code=502
+
 respond "$code"
-[ -f "$tmp" ] && cat "$tmp"
-rm -f "$tmp"
+[ -f "$out" ] && cat "$out"
+exit 0

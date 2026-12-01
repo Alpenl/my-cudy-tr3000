@@ -41,12 +41,12 @@
 - **可回滚**：刷机前导出全部 6 个 mtd 分区；配置模板单独存放，随时恢复
 - **透明分流**：TUN 全局代理，国内直连、境外走节点，DNS 按域名分流，无泄漏
 - **订阅自动化**：每天拉取订阅、重建节点、校验配置、失败自动回滚
-- **节点可控**：随项目维护的 LuCI 面板（服务 → Sing-box 面板）+ `sb-node` 命令行，查看/测速/切换节点，选择持久化到重启之后
+- **节点可控**：**服务 → Sing-box 面板**（MetaCubeXD 静态界面）+ `sb-node` 命令行，查看流量/连接/日志，测速与切换节点，选择持久化到重启之后
 - **双上行**：有线 WAN / USB 共享 / WiFi 中继三选一，按 metric 自动择优
 - **WiFi 中继**：travelmate 自动连接酒店/校园网，含 Captive Portal 检测
 - **自愈**：watchcat 断网检测，只重启出问题的接口，不重启整机
 - **IPv6**：RA + DHCPv6 + 前缀委派，LAN 自动分配
-- **轻量**：无 CDN、无外部字体；主题 + 面板约 1.5 MB
+- **轻量**：无 CDN、无外部字体；主题约 1.5 MB，MetaCubeXD 面板按需安装（overlay 约 8 MB）
 
 ## 分流架构
 
@@ -85,6 +85,9 @@ cp scripts/sub-update /usr/bin/sub-update && chmod 700 /usr/bin/sub-update
 
 # 4. 开机自启
 /etc/init.d/sing-box enable && /etc/init.d/sing-box start
+
+# 5. 面板（可选，需路由器能访问 GitHub）
+sh scripts/install-panel.sh
 ```
 
 配置里的 `192.168.8.1`、WiFi 名称/密码、root 密码都是占位符，按需修改。

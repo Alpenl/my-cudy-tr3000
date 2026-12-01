@@ -104,6 +104,6 @@ Vantage 的仪表盘会周期拉数据。省电：**系统 → 外观与首页 �
 
 | 项 | 值 |
 |---|---|
-| overlay | 44 MB，安装上述全套后剩约 15 MB |
+| overlay | 44 MB；安装全套后约 15 MB，另装 MetaCubeXD 面板再占约 8 MB（余约 7 MB） |
 | 内存 | 空载约 95 MB，sing-box + 规则集约 +25 MB |
 | 最大占位 | `sing-box` 二进制 43 MB（UBIFS 压缩后约 12 MB） |

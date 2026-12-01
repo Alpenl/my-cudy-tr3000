@@ -111,31 +111,31 @@ sb-node auto          # 回到自动组
 
 ## 图形界面
 
-`config/luci-app-singbox-panel/` 是随本项目维护的 LuCI 面板，装完后在 **服务 → Sing-box 面板**，由主题接管样式。
+**服务 → Sing-box 面板** 在 LuCI 页面内嵌打开 [MetaCubeXD](https://github.com/MetaCubeX/metacubexd)：流量曲线、内存、代理组与延迟测试、活动连接、日志、规则。面板以同源 `<iframe>` 填满内容区，侧栏和顶栏保留，浏览器地址始终是 LuCI 路由；直接访问 `/metacubexd/` 也可作为书签使用。
 
 ```sh
-sh scripts/install-panel.sh
+sh scripts/install-panel.sh            # LuCI 入口 + 同源代理 + MetaCubeXD v1.278.1
 # 打开 http://<LAN IP>/cgi-bin/luci/admin/services/singbox
 ```
 
-| 标签页 | 内容 |
-|---|---|
-| 概览 | 上下行总量、活动连接数、当前节点（自动组会展开到实际节点）、内核版本、重启服务 |
-| 节点 | 三个组（proxy / auto / auto-all），全部测速、逐节点切换 |
-| 连接 | 活动连接列表（域名、链路、流量），单条关闭 / 全部关闭 |
-| 规则 | 从内核拉取当前规则表 |
-| 日志 | 抓取内核日志 20 秒（SSE 流） |
-| 订阅 | 地址编辑（默认掩码，可显示）、立即更新、启动/停止/重启服务 |
+安装脚本会：
 
-面板不直接访问 9090：浏览器请求同源的 `/cgi-bin/sbapi/*`，由这个小 CGI 带上
-secret 转发到 `127.0.0.1:9090`。所以：
+- 复制内嵌视图 `open.js`、菜单项、ACL 和 `/www/cgi-bin/sbapi`
+- 下载固定版本 `v1.278.1` 的静态构建到 `/www/metacubexd/`（overlay 约 8 MB；不需要时直接删掉整个目录即可）
+- 写入 `/www/metacubexd/config.js`：把界面固定指向同源代理，并把实时连接换成 HTTP 流
 
-- 不需要额外端口转发，通过 SSH 隧道打开 LuCI 也能用
-- 页面源码里没有 secret
-- CGI 校验 LuCI 会话（`sbsid` cookie，由面板从 `L.env.sessionid` 写入）
+### 同源代理
 
-> 想要更完整的社区面板（连接详情、流量曲线、规则命中），可另装静态版 **MetaCubeXD**：
-> `sh scripts/install-metacubexd.sh`，打开 `http://<LAN IP>/metacubexd/`，它和本面板可以共存。
+浏览器只请求 `/cgi-bin/sbapi/*`，由 CGI 带上 `/etc/sing-box/clash.secret` 转发到 `127.0.0.1:9090`：
+
+- **不需要额外端口转发**：只把 LuCI 的 80 端口映射出来（例如 SSH `-L 8080:192.168.8.1:80`），面板就能用
+- 页面源码和 `localStorage` 里都没有 secret
+- 每个请求都通过 ubus 校验 LuCI 会话；父页面在 iframe 加载前把 `sbsid` cookie（来自 `L.env.sessionid`）和 `sbproxy` 端点写进同源存储。直接打开 `/metacubexd/` 而没有会话时，会被送回 LuCI 登录页/面板
+- 流量、内存、日志、连接在 API 上是长连接；uhttpd 不能把 CGI 升级成 WebSocket，所以 `config.js` 用等价的 HTTP 分块流接管这些订阅，界面无感，断流后自动重连
+- uhttpd 的 `max_requests`（默认 3）是同一来源地址的并发脚本额度；面板会同时保持 3 条实时流，安装脚本把它调到 20，否则面板自己的 REST 请求会被挤住（旧页面关闭后流最多再占用 60 秒）
+- 面板自带的预缓存 Service Worker 被替换为不缓存的空 worker，之前打开过旧版本的浏览器不会卡在旧界面
+
+`config.js` 每次加载都会把 `sbproxy` 端点写回 `localStorage`，所以面板始终指向同源代理；自定义端点刷新后会失效，这是有意的。
 
 ## 修改分流规则
 

@@ -4,7 +4,7 @@
 		"order": 92,
 		"action": {
 			"type": "view",
-			"path": "singbox/panel"
+			"path": "singbox/open"
 		},
 		"depends": {
 			"acl": [ "luci-app-singbox-panel" ]

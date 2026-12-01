@@ -43,7 +43,7 @@ Built for people who are comfortable editing configs over SSH and want to keep t
 - **WiFi relay**: travelmate with captive-portal detection
 - **Self-healing**: watchcat bounces the failing interface instead of rebooting the router
 - **IPv6**: RA + DHCPv6 + prefix delegation
-- **Lightweight**: no CDNs or web fonts; theme + dashboard ≈ 1.5 MB
+- **Lightweight**: no CDNs or web fonts; theme ≈ 1.5 MB, MetaCubeXD installed on demand (≈ 8 MB overlay)
 
 ## Routing model
 
@@ -82,6 +82,9 @@ cp scripts/sub-update /usr/bin/sub-update && chmod 700 /usr/bin/sub-update
 
 # 4. Enable at boot
 /etc/init.d/sing-box enable && /etc/init.d/sing-box start
+
+# 5. Panel (optional, the router needs GitHub access)
+sh scripts/install-panel.sh
 ```
 
 Placeholders such as `192.168.8.1`, SSID, WiFi key and root password must be edited for your setup.
