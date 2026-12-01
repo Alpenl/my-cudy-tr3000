@@ -12,7 +12,7 @@
 set -eu
 
 VER="${1:-v1.278.1}"
-CONFIG_REV=20261201b
+CONFIG_REV=20261201c
 DEST=/www/metacubexd
 TMP=/tmp/metacubexd.tgz
 SRC=config/luci-app-singbox-panel/htdocs/metacubexd

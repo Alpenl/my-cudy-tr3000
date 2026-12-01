@@ -131,8 +131,8 @@ sh scripts/install-panel.sh            # LuCI 入口 + 同源代理 + MetaCubeXD
 - **不需要额外端口转发**：只把 LuCI 的 80 端口映射出来（例如 SSH `-L 8080:192.168.8.1:80`），面板就能用
 - 页面源码和 `localStorage` 里都没有 secret
 - 每个请求都通过 ubus 校验 LuCI 会话；父页面在 iframe 加载前把 `sbsid` cookie（来自 `L.env.sessionid`）和 `sbproxy` 端点写进同源存储。直接打开 `/metacubexd/` 而没有会话时，会被送回 LuCI 登录页/面板
-- 流量、内存、日志、连接在 API 上是长连接；uhttpd 不能把 CGI 升级成 WebSocket，所以 `config.js` 用等价的 HTTP 分块流接管这些订阅，界面无感，断流后自动重连
-- uhttpd 的 `max_requests`（默认 3）是同一来源地址的并发脚本额度；面板会同时保持 3 条实时流，安装脚本把它调到 20，否则面板自己的 REST 请求会被挤住（旧页面关闭后流最多再占用 60 秒）
+- 流量、内存、日志在 API 上是长连接；uhttpd 不能把 CGI 升级成 WebSocket。`config.js` 用等价的 HTTP 实现：日志保留一条分块流，流量/内存用 `?once=1` 单次采样轮询，连接每秒拉一次快照
+- uhttpd 的 `max_requests` 实际是**全局 CGI 脚本槽**（默认 3），同一来源地址最多占一半。面板每页只留 1 条长流，避免打开 Proxies/Config 时普通 REST 请求排不到槽位；安装脚本把槽位调到 20
 - 面板自带的预缓存 Service Worker 被替换为不缓存的空 worker，之前打开过旧版本的浏览器不会卡在旧界面
 
 `config.js` 每次加载都会把 `sbproxy` 端点写回 `localStorage`，所以面板始终指向同源代理；自定义端点刷新后会失效，这是有意的。

@@ -35,10 +35,11 @@ rm -f /www/luci-static/resources/view/singbox/panel.js
 
 sh scripts/install-metacubexd.sh "${1:-v1.278.1}"
 
-# The dashboard keeps three live streams (traffic, memory, logs) plus REST
-# calls. uhttpd caps concurrent script slots per source address at max_requests
-# (stock 3), which then starves every other request from that client; lingering
-# streams take up to script_timeout (60 s) to expire, so leave headroom.
+# The dashboard keeps one live stream (logs) plus sampled traffic/memory and
+# REST calls. uhttpd's max_requests is the global CGI script-slot pool (stock
+# 3); the per-source share is half of it, so a couple of streams would starve
+# REST requests on the Proxies/Config pages. Leave headroom; lingering streams
+# take up to script_timeout (60 s) to expire.
 cur=$(uci -q get uhttpd.main.max_requests)
 if [ -z "$cur" ] || [ "$cur" -lt 20 ] 2>/dev/null; then
     uci set uhttpd.main.max_requests='20'

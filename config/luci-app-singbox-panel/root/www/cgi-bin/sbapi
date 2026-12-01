@@ -85,9 +85,25 @@ fi
 auth_header=""
 [ -n "$secret" ] && auth_header="Authorization: Bearer $secret"
 
-# streaming endpoints: let the client read as it arrives
+# Live endpoints. /logs is a long stream; /traffic and /memory support
+# "?once=1" so the panel can poll single samples instead of holding a CGI
+# script slot (uhttpd's script pool is small and shared per source address).
 case "$path" in
-    /logs*|/traffic*|/memory*)
+    /logs*)
+        printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+        exec curl -sN -H "$auth_header" "$target"
+        ;;
+    /traffic*|/memory*)
+        case "&${QUERY_STRING:-}&" in
+            *"&once=1"*)
+                printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+                case "$path" in
+                    /memory*) curl -sN -m 10 -H "$auth_header" "$target" | head -n 2 | tail -n 1 ;;
+                    *) curl -sN -m 10 -H "$auth_header" "$target" | head -n 1 ;;
+                esac
+                exit 0
+                ;;
+        esac
         printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
         exec curl -sN -H "$auth_header" "$target"
         ;;

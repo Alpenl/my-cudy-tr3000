@@ -74,6 +74,9 @@
       var signal = controller ? controller.signal : undefined;
       var stopped = false;
       var timer = null;
+      var isConnections = /\/connections$/.test(target.pathname);
+      var isTraffic = /\/traffic$/.test(target.pathname);
+      var isMemory = /\/memory$/.test(target.pathname);
       var delay = 500;
 
       this.url = String(url);
@@ -145,7 +148,7 @@
         })();
       }
 
-      function poll() {
+      function pollConnections() {
         fetch(httpUrl, { credentials: 'same-origin', cache: 'no-store', signal: signal })
           .then(function (response) {
             if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -156,7 +159,31 @@
             delay = 500;
             open();
             emit(text.trim());
-            timer = setTimeout(poll, 1000);
+            timer = setTimeout(pollConnections, 1000);
+          })
+          .catch(function (err) { retry(err); });
+      }
+
+      /* Traffic and memory are sampled with one-shot requests (?once=1)
+         instead of holding a streaming CGI slot each: uhttpd's script pool is
+         small and shared per source address, and a busy Proxies/Config page
+         needs free slots for ordinary REST calls. */
+      function pollSample() {
+        fetch(httpUrl + (httpUrl.indexOf('?') >= 0 ? '&' : '?') + 'once=1',
+              { credentials: 'same-origin', cache: 'no-store', signal: signal })
+          .then(function (response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.text();
+          })
+          .then(function (text) {
+            if (stopped) return;
+            delay = 500;
+            open();
+            text.split('\n').forEach(function (line) {
+              line = line.trim();
+              if (line) emit(line);
+            });
+            timer = setTimeout(pollSample, isTraffic ? 1000 : 2000);
           })
           .catch(function (err) { retry(err); });
       }
@@ -164,8 +191,12 @@
       function start() {
         if (stopped) return;
         timer = null;
-        if (/\/connections$/.test(target.pathname)) {
-          poll();
+        if (isConnections) {
+          pollConnections();
+          return;
+        }
+        if (isTraffic || isMemory) {
+          pollSample();
           return;
         }
         fetch(httpUrl, { credentials: 'same-origin', cache: 'no-store', signal: signal })
