@@ -1,4 +1,4 @@
-# TR3000 OpenWrt Kit
+# My Cudy TR3000
 
 Turn a **Cudy TR3000** into a travel router that just works: transparent proxy with China/global split routing, WiFi uplink, IPv6, and self-healing.
 
@@ -10,7 +10,9 @@ Turn a **Cudy TR3000** into a travel router that just works: transparent proxy w
 
 A **field-tested** OpenWrt configuration kit: from full flash backup, to TUN-based split routing, subscription automation, WiFi relay, IPv6, firewall zones and performance tuning — all reproducible.
 
-Not a one-click script, but a **readable and reversible** set of configs. Every change has a reason, documented.
+It targets the travel-router use case: the uplink changes with every location, while devices should keep the same WiFi and the same routing policy. Prebuilt "all-in-one" images hide their changes and leave you reflashing when something breaks; here every switch is documented and reversible.
+
+Built for people who are comfortable editing configs over SSH and want to keep their router for years.
 
 | Item | Version |
 |---|---|
@@ -20,6 +22,16 @@ Not a one-click script, but a **readable and reversible** set of configs. Every 
 | UI | Vantage theme + dashboard |
 
 > The 256 MB flash variant is not covered here; pick the `cudy_tr3000-256mb-v1` image for that model.
+
+## Screenshots
+
+![Dashboard](docs/images/dashboard.png)
+
+| Login | WiFi relay |
+|---|---|
+| ![Login](docs/images/login.png) | ![Travelmate](docs/images/travelmate.png) |
+
+> Hostnames, IPs, uplink SSIDs and device names are placeholders or redacted. No credentials are stored in this repository.
 
 ## Features
 
