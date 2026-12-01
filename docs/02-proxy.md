@@ -109,22 +109,32 @@ sb-node auto          # 回到自动组
 
 `sb-node use` 会同时改写 `/etc/sing-box/selected` 和 `config.json` 里 selector 的 `default`，所以重启、断电都不会丢；下次 `sub-update` 更新节点时会校验该名字是否仍存在，不存在则回落到 `auto`。
 
-## 图形界面（可选）
+## 图形界面
 
-`config/proxy-ui/` 是一个单文件页面，安装后可通过浏览器切换节点、测延迟：
+### LuCI 插件（推荐）
+
+`config/luci-app-sbnode/` 是一个标准 LuCI 应用，安装后出现在 **服务 → 代理节点**，由当前主题接管样式：
+
+```sh
+sh scripts/install-luci-app.sh
+# 打开 http://<LAN IP>/cgi-bin/luci/admin/services/sbnode
+```
+
+页面提供：当前节点、`auto` / `auto-all` 一键切换、每个节点的延迟与切换按钮。
+
+依赖同一份 Clash API 配置：API 监听 LAN、Bearer 认证，secret 存在
+`/etc/sing-box/clash.secret`，通过 rpcd 的 file ACL 读取（不会写进页面源码）。
+
+也可以作为源码包放进 OpenWrt SDK 编译成 ipk/apk（目录内有 `Makefile`）。
+
+### 独立静态页（可选，不依赖 LuCI）
+
+`config/proxy-ui/` 是同样的能力，但为单文件页面，约 7 KB：
 
 ```sh
 sh scripts/install-proxy-ui.sh /path/to/index.html
 # 打开 http://<LAN IP>/proxy/
 ```
-
-安装脚本会：
-
-1. 生成随机 secret 存到 `/etc/sing-box/clash.secret`（600）
-2. 把 Clash API 绑定到 `0.0.0.0:9090` 并要求 Bearer 认证
-3. 把页面安装到 `/www/proxy/index.html`
-
-页面本身约 7 KB，无外部依赖；数据直接来自本机 Clash API。
 
 > 安全提示：API 暴露在 LAN 上（wan 区域默认拒绝入站），**同一局域网内能访问 9090 的设备可以读取节点配置**。只在自己可信的网络里启用。
 

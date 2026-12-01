@@ -1,0 +1,13 @@
+{
+	"admin/services/sbnode": {
+		"title": "代理节点",
+		"order": 92,
+		"action": {
+			"type": "view",
+			"path": "sbnode/overview"
+		},
+		"depends": {
+			"acl": [ "luci-app-sbnode" ]
+		}
+	}
+}
