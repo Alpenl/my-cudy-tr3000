@@ -9,6 +9,7 @@
 # Exit codes: 0 ok (updated or unchanged), 1 error (old config kept).
 
 set -u
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 SB=/usr/bin/sing-box
 TPL=/etc/sing-box/template.json
