@@ -1,0 +1,47 @@
+name: Bug report
+description: Report a reproducible problem
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please run `scripts/backup-mtd.sh` only if needed — never paste credentials,
+        subscription URLs, node keys or full MAC addresses.
+  - type: input
+    id: device
+    attributes:
+      label: Device and flash size
+      placeholder: Cudy TR3000 v1, 128 MB
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OpenWrt / kit version
+      placeholder: OpenWrt 25.12.6, commit <sha>
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: "`logread -e sing-box`, `ubus call system board`, etc. Redact secrets."
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed credentials, subscription URLs and node keys from everything above
+          required: true
+        - label: I searched existing issues
+          required: true
