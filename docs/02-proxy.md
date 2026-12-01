@@ -111,32 +111,24 @@ sb-node auto          # 回到自动组
 
 ## 图形界面
 
-### LuCI 插件（推荐）
-
-`config/luci-app-sbnode/` 是一个标准 LuCI 应用，安装后出现在 **服务 → 代理节点**，由当前主题接管样式：
+单文件 LuCI 页面已经被 **MetaCubeXD** 取代：一个成熟的 Clash 面板，纯静态文件、无守护进程、不占额外内存。
 
 ```sh
-sh scripts/install-luci-app.sh
-# 打开 http://<LAN IP>/cgi-bin/luci/admin/services/sbnode
+sh scripts/install-metacubexd.sh
+# 打开 http://<LAN IP>/metacubexd/
 ```
 
-页面提供：当前节点、`auto` / `auto-all` 一键切换、每个节点的延迟与切换按钮。
+首次进入时填写：
 
-依赖同一份 Clash API 配置：API 监听 LAN、Bearer 认证，secret 存在
-`/etc/sing-box/clash.secret`，通过 rpcd 的 file ACL 读取（不会写进页面源码）。
+| 字段 | 值 |
+|---|---|
+| Endpoint URL | `http://<LAN IP>:9090`（安装脚本已预填） |
+| Secret | `cat /etc/sing-box/clash.secret` |
 
-也可以作为源码包放进 OpenWrt SDK 编译成 ipk/apk（目录内有 `Makefile`）。
+面板提供：实时流量、连接列表（含进程/域名/规则命中）、节点切换与延迟测试、规则查看、日志。
 
-### 独立静态页（可选，不依赖 LuCI）
-
-`config/proxy-ui/` 是同样的能力，但为单文件页面，约 7 KB：
-
-```sh
-sh scripts/install-proxy-ui.sh /path/to/index.html
-# 打开 http://<LAN IP>/proxy/
-```
-
-> 安全提示：API 暴露在 LAN 上（wan 区域默认拒绝入站），**同一局域网内能访问 9090 的设备可以读取节点配置**。只在自己可信的网络里启用。
+> 依赖 Clash API 监听 LAN 并启用 Bearer 认证（见 `scripts/install-proxy-ui.sh`，或手动设置 `experimental.clash_api`）。
+> 安全提示：同一局域网内能访问 9090 的设备可以读取节点配置，只在自己可信的网络里启用。
 
 ## 修改分流规则
 

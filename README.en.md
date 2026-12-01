@@ -38,7 +38,7 @@ Built for people who are comfortable editing configs over SSH and want to keep t
 - **Reversible**: dump all 6 MTD partitions before flashing; templates keep configs portable
 - **Split routing**: TUN inbound, CN direct / global proxied, DNS split with no leaks
 - **Subscription automation**: daily refresh, config validation, automatic rollback
-- **Node control**: a LuCI app under Services, plus `sb-node` on the CLI; the choice survives reboots
+- **Node control**: MetaCubeXD (static, zero daemon) plus `sb-node` on the CLI; the choice survives reboots
 - **Triple uplink**: wired WAN, USB tethering, WiFi relay — chosen by metric
 - **WiFi relay**: travelmate with captive-portal detection
 - **Self-healing**: watchcat bounces the failing interface instead of rebooting the router
