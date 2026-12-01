@@ -27,13 +27,19 @@ return view.extend({
 	data: { connections: null, proxies: null, rules: null, sub: '' },
 	busy: false,
 
+	apiBase: function() {
+		var saved = '';
+		try { saved = window.localStorage.getItem('sb_api') || ''; } catch (e) {}
+		return saved || '/cgi-bin/sbapi';
+	},
+
 	api: function(path, opts) {
-		var headers = {};
-		if (this.secret)
-			headers.Authorization = 'Bearer ' + this.secret;
 		opts = opts || {};
-		opts.headers = Object.assign({}, headers, opts.headers || {});
-		var base = window.location.protocol + '//' + window.location.hostname + ':' + API_PORT;
+		opts.headers = Object.assign({}, opts.headers || {});
+		var sid = (window.L && L.env && L.env.sessionid) || '';
+		if (sid)
+			document.cookie = 'sbsid=' + sid + '; path=/cgi-bin; SameSite=Strict';
+		var base = this.apiBase();
 		return fetch(base + path, opts).then(function(r) {
 			if (!r.ok) throw new Error('HTTP ' + r.status);
 			return r.status === 204 ? null : r.json();
@@ -48,13 +54,13 @@ return view.extend({
 		}).then(function(url) {
 			self.data.sub = (typeof url === 'string' ? url : (url && url.data) || '').trim();
 			return Promise.all([
-				self.api('/connections').catch(function() { return null; }),
-				self.api('/proxies').catch(function() { return null; }),
-				self.api('/version').catch(function() { return null; })
+				self.api('/connections').catch(function(e) { self.apiError = '连接接口：' + e.message; return null; }),
+				self.api('/proxies').catch(function(e) { self.apiError = '节点接口：' + e.message; return null; }),
+				self.api('/version').catch(function(e) { self.apiError = '状态接口：' + e.message; return null; })
 			]);
 		}).then(function(res) {
-			self.data.connections = res[0];
-			self.data.proxies = res[1];
+			self.data.connections = (res[0] && res[0].connections) ? res[0] : null;
+			self.data.proxies = (res[1] && res[1].proxies) ? res[1] : null;
 			self.version = res[2] ? res[2].version : '?';
 			return res;
 		});
@@ -81,7 +87,7 @@ return view.extend({
 
 	renderOverview: function() {
 		var self = this, c = this.data.connections || { connections: [] };
-		var proxy = this.data.proxies ? this.data.proxies.proxies : {};
+		var proxy = (this.data.proxies && this.data.proxies.proxies) ? this.data.proxies.proxies : {};
 		var sel = proxy.proxy || {};
 		var conns = c.connections || [];
 		var nowGroup = proxy[sel.now];
@@ -94,7 +100,34 @@ return view.extend({
 			]);
 		};
 
-		return E('div', {}, [
+		var banner = '';
+		if (!this.data.connections && !this.data.proxies) {
+			var ep = this.apiBase();
+			banner = E('div', {
+				'style': 'border:1px solid #d9534f;border-radius:10px;padding:.8em 1em;margin-bottom:1em;background:rgba(217,83,79,.06)'
+			}, [
+				E('strong', {}, _('无法连接 Clash API')),
+				E('div', { 'style': 'margin-top:.4em' }, _('尝试的地址：') + ep),
+				E('div', { 'style': 'margin-top:.4em;opacity:.8' }, _('面板通过 /cgi-bin/sbapi 代理访问本机 API；如果这里报错，通常是 sing-box 未运行。')),
+				E('div', { 'style': 'margin-top:.6em;display:flex;gap:.6em;align-items:center;flex-wrap:wrap' }, [
+					E('input', {
+						'class': 'cbi-input-text', 'id': 'sb-api-input',
+						'style': 'flex:1;min-width:16em;font-family:monospace',
+						'value': ep, 'placeholder': '/cgi-bin/sbapi'
+					}),
+					E('button', {
+						'class': 'btn cbi-button cbi-button-action',
+						'click': function() {
+							var v = document.getElementById('sb-api-input').value.trim().replace(/\/+$/, '');
+							try { window.localStorage.setItem('sb_api', v); } catch (e) {}
+							location.reload();
+						}
+					}, _('保存并重试'))
+				])
+			]);
+		}
+
+		return E('div', {}, [ banner,
 			E('div', { 'style': 'display:flex;gap:.8em;flex-wrap:wrap;margin-bottom:1em' }, [
 				stat(_('下载总量'), fmtBytes(c.downloadTotal)),
 				stat(_('上传总量'), fmtBytes(c.uploadTotal)),
@@ -106,7 +139,7 @@ return view.extend({
 					E('div', {}, _('内核版本') + '：' + this.version),
 					E('div', {}, _('自动组') + '：auto → ' + ((proxy.auto && proxy.auto.now) || '—')),
 					E('div', {}, _('测速组') + '：auto-all → ' + ((proxy['auto-all'] && proxy['auto-all'].now) || '—')),
-					E('div', {}, _('API') + '：' + window.location.hostname + ':' + API_PORT)
+					E('div', {}, _('API') + '：' + this.apiBase())
 				])
 			]), E('button', {
 				'class': 'btn cbi-button cbi-button-action',
@@ -123,6 +156,8 @@ return view.extend({
 	renderNodes: function() {
 		var self = this, data = this.data.proxies || { proxies: {} }, groups = data.proxies || {};
 		var out = [];
+		if (!this.data.proxies)
+			return E('div', { 'class': 'cbi-section' }, E('p', {}, _('节点数据不可用：请先在「概览」里确认 Clash API 地址连通。')));
 
 		var group = function(tag) {
 			var g = groups[tag];
@@ -136,6 +171,11 @@ return view.extend({
 				]),
 				E('div', {}, g.all.map(function(name) {
 					var n = groups[name] || {};
+					var isGroup = n.type === 'Selector' || n.type === 'Urltest';
+					if (isGroup)
+						return E('div', { 'style': 'display:flex;align-items:center;gap:.8em;padding:.45em 0;border-top:1px solid rgba(128,128,128,.12)' }, [
+							E('div', { 'style': 'flex:1;font-family:monospace' }, name + '  →  ' + (n.now || '—'))
+						]);
 					return E('div', { 'style': 'display:flex;align-items:center;gap:.8em;padding:.45em 0;border-top:1px solid rgba(128,128,128,.12)' }, [
 						E('div', { 'style': 'flex:1;font-family:monospace' }, [
 							name,
@@ -186,7 +226,10 @@ return view.extend({
 		if (el) el.textContent = '…';
 		var url = encodeURIComponent('https://www.gstatic.com/generate_204');
 		return this.api('/proxies/' + encodeURIComponent(name) + '/delay?url=' + url + '&timeout=5000')
-			.then(function(r) { var t = r.delay + ' ms'; if (el) el.textContent = t; })
+			.then(function(r) {
+				if (!r || typeof r.delay !== 'number') throw new Error('no delay');
+				if (el) el.textContent = r.delay + ' ms';
+			})
 			.catch(function() { if (el) el.textContent = _('超时'); });
 	},
 
@@ -253,7 +296,7 @@ return view.extend({
 			var box = document.getElementById('sb-logs');
 			if (!box) return;
 			box.innerHTML = '';
-			var base = window.location.protocol + '//' + window.location.hostname + ':' + API_PORT + '/logs?level=info';
+			var base = self.apiBase() + '/logs?level=info';
 			var ctl = new AbortController();
 			fetch(base, {
 				headers: self.secret ? { Authorization: 'Bearer ' + self.secret } : {},

@@ -16,10 +16,12 @@ cp "$SRC/root/usr/share/luci/menu.d/luci-app-singbox-panel.json" \
    /usr/share/luci/menu.d/luci-app-singbox-panel.json
 cp "$SRC/root/usr/share/rpcd/acl.d/luci-app-singbox-panel.json" \
    /usr/share/rpcd/acl.d/luci-app-singbox-panel.json
+cp "$SRC/root/www/cgi-bin/sbapi" /www/cgi-bin/sbapi
 
 chmod 644 /www/luci-static/resources/view/singbox/panel.js \
           /usr/share/luci/menu.d/luci-app-singbox-panel.json \
           /usr/share/rpcd/acl.d/luci-app-singbox-panel.json
+chmod 755 /www/cgi-bin/sbapi
 
 rm -f /tmp/luci-indexcache*
 /etc/init.d/rpcd restart >/dev/null 2>&1 || true

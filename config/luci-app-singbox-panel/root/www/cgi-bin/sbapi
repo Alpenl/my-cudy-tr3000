@@ -1,0 +1,86 @@
+#!/bin/sh
+# sbapi — same-origin proxy to the local Clash API for the Sing-box LuCI panel.
+#
+# Why: the panel is served from the router, but the Clash API listens on
+# 127.0.0.1:9090. Proxying through the web server means the browser never needs
+# to know the API port or the bearer secret, and it works over any port
+# forward / VPN that already reaches LuCI.
+#
+# Auth: the caller must present a valid LuCI session cookie (sysauth_http).
+
+API=http://127.0.0.1:9090
+SECRET_FILE=/etc/sing-box/clash.secret
+
+respond() {
+    printf 'Status: %s\r\n' "$1"
+    printf 'Content-Type: application/json\r\n'
+    printf 'Cache-Control: no-store\r\n'
+    printf 'X-Content-Type-Options: nosniff\r\n\r\n'
+}
+
+# --- session check ---------------------------------------------------------
+cookie="${HTTP_X_LUCI_SESSION:-}"
+
+OLDIFS=$IFS
+IFS=';'
+for part in ${HTTP_COOKIE:-}; do
+    part=$(echo "$part" | tr -d ' ')
+    case "$part" in
+        sysauth_http=*) cookie=${part#sysauth_http=} ;;
+        sbsid=*) cookie=${part#sbsid=} ;;
+    esac
+done
+IFS=$OLDIFS
+
+if [ -z "$cookie" ]; then
+    respond 401
+    echo '{"message":"no session"}'
+    exit 0
+fi
+
+if ! ubus call session get "{\"ubus_rpc_session\":\"$cookie\"}" 2>/dev/null | grep -q '"username"'; then
+    respond 401
+    echo '{"message":"invalid session"}'
+    exit 0
+fi
+
+# --- forward ---------------------------------------------------------------
+path="${PATH_INFO:-/}"
+case "$path" in
+    /*) ;;
+    *) path="/$path" ;;
+esac
+
+method="${REQUEST_METHOD:-GET}"
+secret=$(cat "$SECRET_FILE" 2>/dev/null)
+
+target="$API$path"
+if [ -n "${QUERY_STRING:-}" ]; then
+    target="$target?$QUERY_STRING"
+fi
+
+# streaming endpoints: let the client read as it arrives
+case "$path" in
+    /logs*|/traffic*|/memory*)
+        printf 'Status: 200\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+        exec curl -sN -H "Authorization: Bearer $secret" "$target"
+        ;;
+esac
+
+len="${CONTENT_LENGTH:-0}"
+body=""
+if [ "$len" -gt 0 ] 2>/dev/null; then
+    body=$(dd bs=1 count="$len" 2>/dev/null)
+fi
+
+tmp="/tmp/sbapi.$$"
+code=$(curl -s -m 15 -X "$method" \
+    -H "Authorization: Bearer $secret" \
+    -H "Content-Type: application/json" \
+    ${body:+--data-binary "$body"} \
+    -o "$tmp" -w '%{http_code}' "$target" 2>/dev/null)
+
+[ -n "$code" ] || code=502
+respond "$code"
+[ -f "$tmp" ] && cat "$tmp"
+rm -f "$tmp"

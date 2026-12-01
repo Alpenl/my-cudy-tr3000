@@ -127,8 +127,12 @@ sh scripts/install-panel.sh
 | 日志 | 抓取内核日志 20 秒（SSE 流） |
 | 订阅 | 地址编辑（默认掩码，可显示）、立即更新、启动/停止/重启服务 |
 
-依赖同一份 Clash API：监听 LAN、Bearer 认证，secret 由 rpcd 从
-`/etc/sing-box/clash.secret` 读取，不会写进页面源码。
+面板不直接访问 9090：浏览器请求同源的 `/cgi-bin/sbapi/*`，由这个小 CGI 带上
+secret 转发到 `127.0.0.1:9090`。所以：
+
+- 不需要额外端口转发，通过 SSH 隧道打开 LuCI 也能用
+- 页面源码里没有 secret
+- CGI 校验 LuCI 会话（`sbsid` cookie，由面板从 `L.env.sessionid` 写入）
 
 > 想要更完整的社区面板（连接详情、流量曲线、规则命中），可另装静态版 **MetaCubeXD**：
 > `sh scripts/install-metacubexd.sh`，打开 `http://<LAN IP>/metacubexd/`，它和本面板可以共存。
