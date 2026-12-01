@@ -33,7 +33,8 @@ set_default() {
 case "${1:-show}" in
     show)
         echo "current : $(current)"
-        echo "auto    : $(curl -s -m 3 "$API/proxies/auto" | jq -r '.now')"
+        echo "auto    : $(curl -s -m 3 "$API/proxies/auto" | jq -r '.now')  (preferred)"
+        echo "auto-all: $(curl -s -m 3 "$API/proxies/auto-all" | jq -r '.now' 2>/dev/null)  (all hy2)"
         [ -f "$SEL" ] && echo "saved   : $(cat "$SEL")"
         ;;
     list)

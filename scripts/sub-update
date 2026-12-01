@@ -65,18 +65,26 @@ for cand in "$A1" "$A2" "$A3" "$TAGS"; do
 done
 [ -n "$AUTO" ] || err "no nodes for the automatic group"
 
+# second automatic group: every hysteria2 node (or every node as a last resort),
+# selectable as "auto-all" for maximum throughput when the preferred one is slow
+AUTO_ALL=$A2
+[ "$(echo "$AUTO_ALL" | jq 'length')" -gt 0 ] || AUTO_ALL=$TAGS
+
+
 # manual selection survives restarts (written by sb-node)
 SEL_FILE=/etc/sing-box/selected
 DEFAULT=$(head -n1 "$SEL_FILE" 2>/dev/null)
 [ -n "$DEFAULT" ] || DEFAULT=auto
-if [ "$DEFAULT" != "auto" ] && [ "$(echo "$TAGS" | jq --arg d "$DEFAULT" 'index($d)')" = "null" ]; then
+if [ "$DEFAULT" != "auto" ] && [ "$DEFAULT" != "auto-all" ] && [ "$(echo "$TAGS" | jq --arg d "$DEFAULT" 'index($d)')" = "null" ]; then
     DEFAULT=auto
 fi
 
-jq --argjson n "$NODES" --argjson t "$TAGS" --argjson a "$AUTO" --arg d "$DEFAULT" '
+jq --argjson n "$NODES" --argjson t "$TAGS" --argjson a "$AUTO" --argjson aa "$AUTO_ALL" --arg d "$DEFAULT" '
   .outbounds = ([
-      {type:"selector", tag:"proxy", outbounds:(["auto"] + $t), default:$d},
+      {type:"selector", tag:"proxy", outbounds:(["auto", "auto-all"] + $t), default:$d},
       {type:"urltest", tag:"auto", outbounds:$a,
+       url:"https://www.gstatic.com/generate_204", interval:"5m", tolerance:100},
+      {type:"urltest", tag:"auto-all", outbounds:$aa,
        url:"https://www.gstatic.com/generate_204", interval:"5m", tolerance:100}
     ] + $n + [{type:"direct", tag:"direct"}])' "$TPL" > "$NEW" \
     || err "render failed"
