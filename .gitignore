@@ -1,0 +1,16 @@
+# Device-generated files: never commit
+config.json
+*.bak
+subscription.url
+*.sub.json
+sub_singbox.json
+
+# Local backups (firmware dumps contain device MACs and calibration)
+backups/
+*.bin
+!**/firmware/*.placeholder
+
+# Editors
+.DS_Store
+Thumbs.db
+*.swp

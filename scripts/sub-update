@@ -1,0 +1,77 @@
+#!/bin/sh
+# sub-update — refresh sing-box outbounds from a subscription, keep local rules.
+#
+# Layout:
+#   /etc/sing-box/template.json    fixed part (inbounds / dns / route / rule_set)
+#   /etc/sing-box/config.json      generated config (mode 600)
+#   /etc/sing-box/subscription.url subscription URL, one line (mode 600)
+#
+# Exit codes: 0 ok (updated or unchanged), 1 error (old config kept).
+
+set -u
+
+SB=/usr/bin/sing-box
+TPL=/etc/sing-box/template.json
+CFG=/etc/sing-box/config.json
+URLLIST=/etc/sing-box/subscription.url
+TMP=/tmp/sub-raw.json
+NEW=/tmp/sub-new.json
+
+err() {
+    logger -t sub-update "ERROR: $*"
+    echo "ERROR: $*" >&2
+    exit 1
+}
+
+[ -r "$URLLIST" ] || err "missing $URLLIST"
+[ -r "$TPL" ] || err "missing $TPL"
+URL=$(head -n1 "$URLLIST" | tr -d '\r')
+[ -n "$URL" ] || err "empty subscription url"
+
+UA="sing-box/1.13.21"
+curl -fsS -m 40 -A "$UA" "$URL" -o "$TMP" || err "download failed"
+
+# The provider may return a sing-box JSON, a Clash YAML or a base64 URI list.
+# This script only handles the sing-box JSON form (requested via User-Agent).
+jq -e '.outbounds | type == "array" and length > 0' "$TMP" >/dev/null 2>&1 \
+    || err "subscription is not a sing-box config"
+
+# Drop IPv6-only nodes: no IPv6 upstream on a typical travel setup.
+NODES=$(jq -c '[.outbounds[]
+    | select((.server | type) == "string" and (.server | contains(":") | not))]' "$TMP")
+COUNT=$(echo "$NODES" | jq 'length')
+[ "$COUNT" -gt 0 ] || err "no usable IPv4 nodes"
+TAGS=$(echo "$NODES" | jq -c '[.[].tag]')
+
+jq --argjson n "$NODES" --argjson t "$TAGS" '
+  .outbounds = ([
+      {type:"selector", tag:"proxy", outbounds:(["auto"] + $t), default:"auto"},
+      {type:"urltest", tag:"auto", outbounds:$t,
+       url:"https://www.gstatic.com/generate_204", interval:"5m", tolerance:100}
+    ] + $n + [{type:"direct", tag:"direct"}])' "$TPL" > "$NEW" \
+    || err "render failed"
+
+"$SB" check -c "$NEW" >/dev/null 2>&1 || err "sing-box check failed"
+
+if [ -f "$CFG" ] && cmp -s "$NEW" "$CFG"; then
+    logger -t sub-update "unchanged ($COUNT nodes)"
+    echo "unchanged ($COUNT nodes)"
+    exit 0
+fi
+
+[ -f "$CFG" ] && cp "$CFG" "$CFG.bak"
+mv "$NEW" "$CFG"
+chmod 600 "$CFG"
+/etc/init.d/sing-box restart >/dev/null 2>&1
+sleep 6
+
+if ip link show tun0 >/dev/null 2>&1; then
+    logger -t sub-update "updated: $COUNT nodes, tun0 up"
+    echo "updated: $COUNT nodes"
+else
+    logger -t sub-update "new config failed to start, rolling back"
+    [ -f "$CFG.bak" ] && cp "$CFG.bak" "$CFG"
+    /etc/init.d/sing-box restart >/dev/null 2>&1
+    echo "rollback"
+    exit 1
+fi

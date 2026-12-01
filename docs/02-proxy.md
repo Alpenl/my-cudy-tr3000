@@ -1,0 +1,106 @@
+# 02 · sing-box 透明分流
+
+## 为什么是 sing-box
+
+官方 feed 没有 PassWall/OpenClash 这类面板，但有 `sing-box` 二进制。本项目用手写配置 + 订阅脚本，换来三件事：
+
+- 配置可版本化、可 diff
+- 每次更新都 `sing-box check` 校验，失败回滚
+- 不依赖第三方源，`apk upgrade` 不会破坏它
+
+## 结构
+
+```
+/etc/sing-box/
+├── template.json        # 固定部分：inbounds / dns / route / rule_set
+├── config.json          # 生成物：模板 + 从订阅提取的 outbounds（600）
+├── config.json.bak      # 上一次可用配置
+└── subscription.url     # 订阅地址（600，不入库）
+```
+
+`config/singbox-template.json` 里 `outbounds` 为空，由 `scripts/sub-update` 填充。
+
+## 关键配置
+
+| 段 | 作用 |
+|---|---|
+| `inbounds.tun` | `172.19.0.1/30`，`auto_route` + `strict_route` + `gvisor` 栈 |
+| `inbounds.mixed` | `127.0.0.1:7890`，仅本机，便于调试 |
+| `dns.servers.local` | `223.5.5.5`，UDP 直连 |
+| `dns.servers.remote` | `1.1.1.1` DoH，`detour: proxy` |
+| `route.rules` | sniff → hijack-dns → 私网直连 → geoip-cn → geosite-cn → 其余代理 |
+| `route.rule_set` | `SagerNet/sing-geosite`、`SagerNet/sing-geoip` 的 `.srs`，每日更新 |
+
+## 与 dnsmasq 的配合
+
+局域网客户端仍然把 `192.168.1.1`（或你的 LAN 地址）当 DNS。dnsmasq 把查询转发给上游 `223.5.5.5`，这个包会被 TUN 捕获，由 sing-box 按域名规则决定：
+
+- 国内域名 → `223.5.5.5` 直连解析
+- 其它域名 → DoH 经代理解析
+
+所以**客户端不需要改 DNS**，也不会泄漏。
+
+## 订阅更新
+
+```sh
+/usr/bin/sub-update          # 手动
+```
+
+流程：
+
+1. `curl` 拉取订阅，`User-Agent` 设为 `sing-box/<version>`
+2. `jq` 过滤掉 IPv6 节点（无 v6 上行时）
+3. 与 `template.json` 合并，生成 `selector(proxy) + urltest(auto) + 节点 + direct`
+4. `sing-box check` 校验
+5. 有变化才替换并重启，6 秒后确认 `tun0` 存在，否则回滚
+
+定时任务：
+
+```cron
+17 4 * * * /usr/bin/sub-update >/dev/null 2>&1
+```
+
+日志：`logread -e sub-update`。
+
+## 切换节点（可选）
+
+启用了 Clash API（仅 `127.0.0.1:9090`）：
+
+```sh
+curl "http://127.0.0.1:9090/proxies/MIN-Hy2/delay?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=6000"
+curl -X PUT -d '{"name":"MIN-Hy2"}' http://127.0.0.1:9090/proxies/proxy
+curl -X PUT -d '{"name":"auto"}'   http://127.0.0.1:9090/proxies/proxy
+```
+
+该选择只在本次运行有效，重启后回到 `auto`。
+
+## 修改分流规则
+
+编辑 `template.json` 的 `route.rules`，**顺序即优先级**：
+
+```jsonc
+// 某站点强制代理（放在 geoip-cn 之前）
+{"domain_suffix": ["openai.com", "chatgpt.com"], "outbound": "proxy"},
+
+// 某站点强制直连
+{"domain_suffix": [".mycompany.cn"], "outbound": "direct"},
+
+// 某网段直连
+{"ip_cidr": ["10.0.0.0/8"], "outbound": "direct"}
+```
+
+改完执行：
+
+```sh
+sing-box check -c /etc/sing-box/template.json   # 若模板含空 outbounds 会报错，属正常
+/usr/bin/sub-update                              # 重新合并并重启
+```
+
+## 排障
+
+| 现象 | 排查 |
+|---|---|
+| `tun0` 不存在 | `logread -e sing-box`；常见为缓存目录不存在、DNS detour 指向空 direct |
+| 能 ping 不能解析 | 上游 DNS 不可达，检查 `dns.servers` |
+| 站点全走直连 | 规则集未下载，检查 `rule_set` 的 URL 可达性 |
+| 全部超时 | 节点不可用：`/etc/init.d/sing-box stop` 恢复直连 |
