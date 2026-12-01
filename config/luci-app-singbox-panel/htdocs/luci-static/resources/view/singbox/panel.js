@@ -269,7 +269,7 @@ return view.extend({
 
 	renderRules: function() {
 		var self = this;
-		return this.card(_('规则'), E('div', { 'style': 'max-height:60vh;overflow:auto;font-size:.9em' },
+		return this.card(_('规则'), E('div', { 'style': 'max-height:60vh;overflow:auto;font-size:.9em' }, [
 			E('button', {
 				'class': 'btn cbi-button',
 				'click': ui.createHandlerFn(this, function() {
@@ -287,7 +287,7 @@ return view.extend({
 				})
 			}, _('加载规则')),
 			E('div', { 'id': 'sb-rules' })
-		));
+		]));
 	},
 
 	renderLogs: function() {
