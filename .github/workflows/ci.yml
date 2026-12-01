@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          for f in scripts/*.sh scripts/sub-update config/uci-bootstrap.sh; do
+            echo "checking $f"
+            sh -n "$f"
+          done
+
+      - name: JSON validity
+        run: python3 -c "import json,sys; json.load(open('config/singbox-template.json', encoding='utf-8'))"
+
+      - name: No secrets
+        run: |
+          set +e
+          hits=$(grep -rniE 'token=[A-Za-z0-9]{16,}|([0-9a-f]{2}:){5}[0-9a-f]{2}' \
+                 --exclude-dir=.git --exclude-dir=.github --exclude=LICENSE .)
+          set -e
+          if [ -n "$hits" ]; then
+            echo "$hits"
+            echo "::error::possible credential or MAC address committed"
+            exit 1
+          fi
+          echo "clean"
