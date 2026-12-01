@@ -1,0 +1,13 @@
+{
+	"admin/services/singbox": {
+		"title": "Sing-box 面板",
+		"order": 92,
+		"action": {
+			"type": "view",
+			"path": "singbox/panel"
+		},
+		"depends": {
+			"acl": [ "luci-app-singbox-panel" ]
+		}
+	}
+}

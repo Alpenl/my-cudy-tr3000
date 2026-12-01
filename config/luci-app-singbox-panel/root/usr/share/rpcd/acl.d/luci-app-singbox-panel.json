@@ -1,0 +1,21 @@
+{
+	"luci-app-singbox-panel": {
+		"description": "Sing-box panel",
+		"read": {
+			"ubus": { "file": [ "read" ] },
+			"file": {
+				"/etc/sing-box/clash.secret": [ "read" ],
+				"/etc/sing-box/subscription.url": [ "read" ]
+			}
+		},
+		"write": {
+			"ubus": { "file": [ "write" ] },
+			"file": {
+				"/etc/sing-box/subscription.url": [ "write" ]
+			}
+		},
+		"exec": {
+			"command": [ "/usr/bin/sub-update", "/etc/init.d/sing-box" ]
+		}
+	}
+}

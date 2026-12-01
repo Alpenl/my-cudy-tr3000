@@ -111,24 +111,27 @@ sb-node auto          # 回到自动组
 
 ## 图形界面
 
-单文件 LuCI 页面已经被 **MetaCubeXD** 取代：一个成熟的 Clash 面板，纯静态文件、无守护进程、不占额外内存。
+`config/luci-app-singbox-panel/` 是随本项目维护的 LuCI 面板，装完后在 **服务 → Sing-box 面板**，由主题接管样式。
 
 ```sh
-sh scripts/install-metacubexd.sh
-# 打开 http://<LAN IP>/metacubexd/
+sh scripts/install-panel.sh
+# 打开 http://<LAN IP>/cgi-bin/luci/admin/services/singbox
 ```
 
-首次进入时填写：
-
-| 字段 | 值 |
+| 标签页 | 内容 |
 |---|---|
-| Endpoint URL | `http://<LAN IP>:9090`（安装脚本已预填） |
-| Secret | `cat /etc/sing-box/clash.secret` |
+| 概览 | 上下行总量、活动连接数、当前节点（自动组会展开到实际节点）、内核版本、重启服务 |
+| 节点 | 三个组（proxy / auto / auto-all），全部测速、逐节点切换 |
+| 连接 | 活动连接列表（域名、链路、流量），单条关闭 / 全部关闭 |
+| 规则 | 从内核拉取当前规则表 |
+| 日志 | 抓取内核日志 20 秒（SSE 流） |
+| 订阅 | 地址编辑（默认掩码，可显示）、立即更新、启动/停止/重启服务 |
 
-面板提供：实时流量、连接列表（含进程/域名/规则命中）、节点切换与延迟测试、规则查看、日志。
+依赖同一份 Clash API：监听 LAN、Bearer 认证，secret 由 rpcd 从
+`/etc/sing-box/clash.secret` 读取，不会写进页面源码。
 
-> 依赖 Clash API 监听 LAN 并启用 Bearer 认证（见 `scripts/install-proxy-ui.sh`，或手动设置 `experimental.clash_api`）。
-> 安全提示：同一局域网内能访问 9090 的设备可以读取节点配置，只在自己可信的网络里启用。
+> 想要更完整的社区面板（连接详情、流量曲线、规则命中），可另装静态版 **MetaCubeXD**：
+> `sh scripts/install-metacubexd.sh`，打开 `http://<LAN IP>/metacubexd/`，它和本面板可以共存。
 
 ## 修改分流规则
 
