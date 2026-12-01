@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>代理节点</title>
+<style>
+  :root {
+    --bg: #f6f7f4; --card: #ffffff; --fg: #1d211c; --muted: #6b746a;
+    --line: #e2e6df; --accent: #7aa342; --accent-fg: #ffffff; --warn: #b7791f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151713; --card:#1d211b; --fg:#e8ece4; --muted:#9aa495; --line:#2c322a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font: 15px/1.55 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:18px 24px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header .sp { flex:1; }
+  button { font: inherit; border:1px solid var(--line); background:var(--card); color:var(--fg);
+           padding:6px 12px; border-radius:8px; cursor:pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  main { max-width: 900px; margin: 0 auto; padding: 20px 24px 60px; }
+  section { background: var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:16px; }
+  h2 { font-size:14px; font-weight:600; color:var(--muted); margin:0; padding:14px 18px 0; }
+  .row { display:flex; align-items:center; gap:12px; padding:12px 18px; border-top:1px solid var(--line); }
+  .row:first-of-type { border-top:none; }
+  .name { flex:1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:14px; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--bg); color:var(--muted); }
+  .badge.on { background:var(--accent); color:var(--accent-fg); }
+  .lat { width:92px; text-align:right; color:var(--muted); font-variant-numeric: tabular-nums; }
+  .lat.good { color: var(--accent); } .lat.bad { color: var(--warn); }
+  .meta { padding: 6px 18px 14px; color: var(--muted); font-size: 13px; }
+  .err { color:#b3261e; padding: 12px 18px; }
+  .foot { color:var(--muted); font-size:12px; padding: 8px 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>代理节点</h1>
+  <span class="sp"></span>
+  <button id="refresh">刷新</button>
+  <button id="test">全部测速</button>
+</header>
+<main>
+  <section>
+    <h2>当前</h2>
+    <div class="row">
+      <span class="name" id="current">读取中…</span>
+      <span class="badge" id="mode"></span>
+    </div>
+    <div class="meta" id="hint"></div>
+  </section>
+
+  <section>
+    <h2>自动组</h2>
+    <div class="row">
+      <span class="name">auto<span class="meta" id="autoNow"></span></span>
+      <button data-group="auto">使用</button>
+    </div>
+    <div class="row">
+      <span class="name">auto-all<span class="meta" id="allNow"></span></span>
+      <button data-group="auto-all">使用</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>节点</h2>
+    <div id="nodes"><div class="meta">读取中…</div></div>
+  </section>
+
+  <p class="foot">切换立即生效；手动选择会持久化到重启之后。数据来自本机 Clash API。</p>
+</main>
+
+<script>
+const API = location.protocol + "//" + location.hostname + ":9090";
+const SECRET = "__SECRET__";
+
+function headers() {
+  const h = { "Content-Type": "application/json" };
+  if (SECRET) h.Authorization = "Bearer " + SECRET;
+  return h;
+}
+async function api(path, opts = {}) {
+  const r = await fetch(API + path, { ...opts, headers: headers() });
+  if (!r.ok) throw new Error(path + " -> " + r.status);
+  return r.status === 204 ? null : r.json();
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+const latency = {};
+let rendered = "";
+
+function paint(proxy) {
+  document.getElementById("current").textContent = proxy.now;
+  document.getElementById("mode").textContent = proxy.now.startsWith("auto") ? "自动组" : "手动";
+
+  const list = proxy.all.filter(n => n !== "auto" && n !== "auto-all");
+  const key = list.join("|");
+  if (key === rendered) {
+    // keep rows mounted so in-flight latency results land in the right place
+    box.querySelectorAll(".lat").forEach(el => {
+      const v = latency[el.dataset.for];
+      if (v !== undefined) { el.textContent = v.text; el.className = "lat " + v.cls; }
+    });
+    return;
+  }
+  rendered = key;
+  box.innerHTML = "";
+  for (const n of list) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const v = latency[n];
+    row.innerHTML = `<span class="name">${esc(n)}${n === proxy.now ? ' <span class="badge on">当前</span>' : ""}</span>
+      <span class="lat ${v ? v.cls : ""}" data-for="${esc(n)}">${v ? v.text : "—"}</span>
+      <button data-node="${esc(n)}">切换</button>`;
+    box.appendChild(row);
+  }
+}
+
+const box = document.getElementById("nodes");
+
+async function load() {
+  try {
+    const [proxy, auto, autoAll] = await Promise.all([
+      api("/proxies/proxy"),
+      api("/proxies/auto").catch(() => null),
+      api("/proxies/auto-all").catch(() => null),
+    ]);
+    document.getElementById("autoNow").textContent = auto ? "· " + auto.now : "";
+    document.getElementById("allNow").textContent = autoAll ? "· " + autoAll.now : "";
+    paint(proxy);
+  } catch (e) {
+    document.getElementById("current").textContent = "无法连接 Clash API";
+    document.getElementById("hint").textContent = String(e.message || e);
+  }
+}
+
+async function measure(name) {
+  const el = document.querySelector(`.lat[data-for="${CSS.escape(name)}"]`);
+  if (el) el.textContent = "…";
+  let v;
+  try {
+    const url = encodeURIComponent("https://www.gstatic.com/generate_204");
+    const r = await api(`/proxies/${encodeURIComponent(name)}/delay?url=${url}&timeout=5000`);
+    v = { text: r.delay + " ms", cls: r.delay < 500 ? "good" : r.delay < 900 ? "" : "bad" };
+  } catch {
+    v = { text: "超时", cls: "bad" };
+  }
+  latency[name] = v;
+  const live = document.querySelector(`.lat[data-for="${CSS.escape(name)}"]`);
+  if (live) { live.textContent = v.text; live.className = "lat " + v.cls; }
+}
+
+document.getElementById("refresh").onclick = load;
+document.getElementById("test").onclick = async () => {
+  const names = [...document.querySelectorAll(".lat")].map(e => e.dataset.for);
+  await Promise.all(names.map(measure));
+};
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.node) {
+    b.disabled = true;
+    await api("/proxies/proxy", { method: "PUT", body: JSON.stringify({ name: b.dataset.node }) });
+    b.disabled = false;
+    load();
+  } else if (b.dataset.group) {
+    b.disabled = true;
+    await api("/proxies/proxy", { method: "PUT", body: JSON.stringify({ name: b.dataset.group }) });
+    b.disabled = false;
+    load();
+  }
+});
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>

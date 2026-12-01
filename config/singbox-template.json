@@ -19,11 +19,15 @@
     ],
     "rules": [
       {
-        "rule_set": ["geosite-cn"],
+        "rule_set": [
+          "geosite-cn"
+        ],
         "server": "local"
       },
       {
-        "domain_suffix": [".cn"],
+        "domain_suffix": [
+          ".cn"
+        ],
         "server": "local"
       }
     ],
@@ -34,7 +38,9 @@
     {
       "type": "tun",
       "tag": "tun-in",
-      "address": ["172.19.0.1/30"],
+      "address": [
+        "172.19.0.1/30"
+      ],
       "mtu": 1420,
       "auto_route": true,
       "strict_route": true,
@@ -62,11 +68,15 @@
         "outbound": "direct"
       },
       {
-        "rule_set": ["geoip-cn"],
+        "rule_set": [
+          "geoip-cn"
+        ],
         "outbound": "direct"
       },
       {
-        "rule_set": ["geosite-cn"],
+        "rule_set": [
+          "geosite-cn"
+        ],
         "outbound": "direct"
       }
     ],
@@ -98,7 +108,7 @@
       "path": "/tmp/sing-box-cache.db"
     },
     "clash_api": {
-      "external_controller": "127.0.0.1:9090",
+      "external_controller": "0.0.0.0:9090",
       "secret": ""
     }
   }

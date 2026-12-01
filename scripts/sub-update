@@ -79,6 +79,11 @@ if [ "$DEFAULT" != "auto" ] && [ "$DEFAULT" != "auto-all" ] && [ "$(echo "$TAGS"
     DEFAULT=auto
 fi
 
+# inject the proxy-UI secret (if installed) so restarts keep it
+SECRET_FILE=/etc/sing-box/clash.secret
+S_PARAM=""
+[ -r "$SECRET_FILE" ] && S_PARAM=$(cat "$SECRET_FILE")
+
 jq --argjson n "$NODES" --argjson t "$TAGS" --argjson a "$AUTO" --argjson aa "$AUTO_ALL" --arg d "$DEFAULT" '
   .outbounds = ([
       {type:"selector", tag:"proxy", outbounds:(["auto", "auto-all"] + $t), default:$d},
@@ -86,8 +91,16 @@ jq --argjson n "$NODES" --argjson t "$TAGS" --argjson a "$AUTO" --argjson aa "$A
        url:"https://www.gstatic.com/generate_204", interval:"5m", tolerance:100},
       {type:"urltest", tag:"auto-all", outbounds:$aa,
        url:"https://www.gstatic.com/generate_204", interval:"5m", tolerance:100}
-    ] + $n + [{type:"direct", tag:"direct"}])' "$TPL" > "$NEW" \
+    ] + $n + [{type:"direct", tag:"direct"}])' "$TPL" > "$NEW.tmp" \
     || err "render failed"
+
+if [ -n "$S_PARAM" ]; then
+    jq --arg s "$S_PARAM" 'if .experimental.clash_api then .experimental.clash_api.secret = $s else . end' \
+        "$NEW.tmp" > "$NEW" || err "secret injection failed"
+    rm -f "$NEW.tmp"
+else
+    mv "$NEW.tmp" "$NEW"
+fi
 
 "$SB" check -c "$NEW" >/dev/null 2>&1 || err "sing-box check failed"
 

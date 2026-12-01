@@ -11,16 +11,22 @@
 
 API=http://127.0.0.1:9090
 SEL=/etc/sing-box/selected
+SECRET_FILE=/etc/sing-box/clash.secret
 CFG=/etc/sing-box/config.json
 
 die() { echo "$*" >&2; exit 1; }
 
 [ -x /usr/bin/jq ] || die "jq is required: apk add jq"
-running() { curl -sf -m 3 "$API/proxies/proxy" >/dev/null 2>&1; }
+AUTH=""
+[ -r "$SECRET_FILE" ] && AUTH="Authorization: Bearer $(cat "$SECRET_FILE")"
+
+cget() { curl -s -m 3 -H "$AUTH" "$@"; }
+
+running() { curl -sf -m 3 -H "$AUTH" "$API/proxies/proxy" >/dev/null 2>&1; }
 
 running || die "sing-box is not running"
 
-current() { curl -s -m 3 "$API/proxies/proxy" | jq -r '.now'; }
+current() { cget "$API/proxies/proxy" | jq -r '.now'; }
 
 set_default() {
     # persist into the generated config so a restart keeps the choice
@@ -33,14 +39,14 @@ set_default() {
 case "${1:-show}" in
     show)
         echo "current : $(current)"
-        echo "auto    : $(curl -s -m 3 "$API/proxies/auto" | jq -r '.now')  (preferred)"
-        echo "auto-all: $(curl -s -m 3 "$API/proxies/auto-all" | jq -r '.now' 2>/dev/null)  (all hy2)"
+        echo "auto    : $(cget "$API/proxies/auto" | jq -r '.now')  (preferred)"
+        echo "auto-all: $(cget "$API/proxies/auto-all" | jq -r '.now' 2>/dev/null)  (all hy2)"
         [ -f "$SEL" ] && echo "saved   : $(cat "$SEL")"
         ;;
     list)
         echo "current : $(current)"
         echo
-        curl -s -m 3 "$API/proxies/proxy" | jq -r '
+        cget "$API/proxies/proxy" | jq -r '
             .now as $n
             | .all[]
             | (if . == $n then "* " else "  " end) + .'
@@ -48,23 +54,23 @@ case "${1:-show}" in
     use)
         name="${2:-}"
         [ -n "$name" ] || die "usage: sb-node use <name>"
-        curl -s -m 3 "$API/proxies/proxy" | jq -e --arg n "$name" '.all | index($n)' >/dev/null \
+        cget "$API/proxies/proxy" | jq -e --arg n "$name" '.all | index($n)' >/dev/null \
             || die "unknown node: $name (run: sb-node list)"
-        curl -s -X PUT -d "{\"name\":\"$name\"}" "$API/proxies/proxy" >/dev/null
+        cget -X PUT -d "{\"name\":\"$name\"}" "$API/proxies/proxy" >/dev/null
         echo "$name" > "$SEL"
         set_default "$name"
         echo "switched to: $name (persisted)"
         ;;
     auto)
-        curl -s -X PUT -d '{"name":"auto"}' "$API/proxies/proxy" >/dev/null
+        cget -X PUT -d '{"name":"auto"}' "$API/proxies/proxy" >/dev/null
         echo "auto" > "$SEL"
         set_default "auto"
-        echo "switched to: auto ($(curl -s -m 3 "$API/proxies/auto" | jq -r '.now'))"
+        echo "switched to: auto ($(cget "$API/proxies/auto" | jq -r '.now'))"
         ;;
     test)
         nodes="${2:-}"
         if [ -z "$nodes" ]; then
-            nodes=$(curl -s -m 3 "$API/proxies/proxy" | jq -r '.all[] | select(. != "auto")')
+            nodes=$(cget "$API/proxies/proxy" | jq -r '.all[] | select(. != "auto")')
         fi
         for n in $nodes; do
             r=$(curl -s -m 8 "$API/proxies/$n/delay?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=5000")

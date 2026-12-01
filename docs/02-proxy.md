@@ -109,6 +109,25 @@ sb-node auto          # 回到自动组
 
 `sb-node use` 会同时改写 `/etc/sing-box/selected` 和 `config.json` 里 selector 的 `default`，所以重启、断电都不会丢；下次 `sub-update` 更新节点时会校验该名字是否仍存在，不存在则回落到 `auto`。
 
+## 图形界面（可选）
+
+`config/proxy-ui/` 是一个单文件页面，安装后可通过浏览器切换节点、测延迟：
+
+```sh
+sh scripts/install-proxy-ui.sh /path/to/index.html
+# 打开 http://<LAN IP>/proxy/
+```
+
+安装脚本会：
+
+1. 生成随机 secret 存到 `/etc/sing-box/clash.secret`（600）
+2. 把 Clash API 绑定到 `0.0.0.0:9090` 并要求 Bearer 认证
+3. 把页面安装到 `/www/proxy/index.html`
+
+页面本身约 7 KB，无外部依赖；数据直接来自本机 Clash API。
+
+> 安全提示：API 暴露在 LAN 上（wan 区域默认拒绝入站），**同一局域网内能访问 9090 的设备可以读取节点配置**。只在自己可信的网络里启用。
+
 ## 修改分流规则
 
 编辑 `template.json` 的 `route.rules`，**顺序即优先级**：
