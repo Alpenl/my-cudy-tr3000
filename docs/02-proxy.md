@@ -62,6 +62,24 @@
 
 日志：`logread -e sub-update`。
 
+## 关于自动选路
+
+`urltest` **只测延迟，不测带宽**。实测同一订阅里存在延迟 300 ms、吞吐却只有 7 KB/s 的节点，被自动选中后表现为"网页能打开、视频完全跑不动"。
+
+因此 `scripts/sub-update` 生成配置时，把自动组限制为 **hysteria2 节点**（在丢包链路上吞吐通常最好）；没有 hy2 节点时才退回全部节点。
+
+排查吞吐问题时先量一下：
+
+```sh
+# 当前节点
+curl -s http://127.0.0.1:9090/proxies/proxy | grep -o '"now": "[^"]*"'
+# 10 秒实测吞吐
+curl -sL -o /dev/null -m 10 -w '%{speed_download} B/s\n' \
+  "https://speed.cloudflare.com/__down?bytes=50000000"
+# 换一个节点再测
+curl -s -X PUT -d '{"name":"MIN-Hy2"}' http://127.0.0.1:9090/proxies/proxy
+```
+
 ## 切换节点（可选）
 
 启用了 Clash API（仅 `127.0.0.1:9090`）：

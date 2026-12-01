@@ -42,11 +42,19 @@ NODES=$(jq -c '[.outbounds[]
 COUNT=$(echo "$NODES" | jq 'length')
 [ "$COUNT" -gt 0 ] || err "no usable IPv4 nodes"
 TAGS=$(echo "$NODES" | jq -c '[.[].tag]')
+# urltest ranks by latency only; hysteria2 nodes are generally far better for
+# bulk throughput on lossy links, so prefer them for the automatic group.
+HY2=$(echo "$NODES" | jq -c '[.[] | select(.type == "hysteria2") | .tag]')
+if [ "$(echo "$HY2" | jq 'length')" -gt 0 ]; then
+    AUTO=$HY2
+else
+    AUTO=$TAGS
+fi
 
-jq --argjson n "$NODES" --argjson t "$TAGS" '
+jq --argjson n "$NODES" --argjson t "$TAGS" --argjson a "$AUTO" '
   .outbounds = ([
       {type:"selector", tag:"proxy", outbounds:(["auto"] + $t), default:"auto"},
-      {type:"urltest", tag:"auto", outbounds:$t,
+      {type:"urltest", tag:"auto", outbounds:$a,
        url:"https://www.gstatic.com/generate_204", interval:"5m", tolerance:100}
     ] + $n + [{type:"direct", tag:"direct"}])' "$TPL" > "$NEW" \
     || err "render failed"
