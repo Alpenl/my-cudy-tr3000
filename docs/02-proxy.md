@@ -80,17 +80,32 @@ curl -sL -o /dev/null -m 10 -w '%{speed_download} B/s\n' \
 curl -s -X PUT -d '{"name":"MIN-Hy2"}' http://127.0.0.1:9090/proxies/proxy
 ```
 
-## 切换节点（可选）
+## 自动组的优先级与回退
 
-启用了 Clash API（仅 `127.0.0.1:9090`）：
+`urltest` 只按延迟排序，低延迟不代表高带宽。`scripts/sub-update` 因此按下面的顺序挑一组节点放进 `auto`，前一组为空就退到下一组：
+
+| 顺序 | 条件 | 典型结果 |
+|---|---|---|
+| 1 | 名字以 `BWG` 开头 + `hysteria2` | `BWG-JP-Hy2` |
+| 2 | 任意 `hysteria2` | 所有 hy2 节点 |
+| 3 | 名字以 `BWG` 开头 | BWG 的 reality / trojan |
+| 4 | 全部节点 | 兜底 |
+
+前缀默认 `BWG`，可通过 `/etc/sing-box/prefer.txt` 改成你订阅里的关键字（一行）。
+
+订阅更新时若某个分组消失（例如机场下架全部 hy2），下一次 `sub-update` 会自动落到下一级，不会生成空组。
+
+## 手动切换节点
 
 ```sh
-curl "http://127.0.0.1:9090/proxies/MIN-Hy2/delay?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=6000"
-curl -X PUT -d '{"name":"MIN-Hy2"}' http://127.0.0.1:9090/proxies/proxy
-curl -X PUT -d '{"name":"auto"}'   http://127.0.0.1:9090/proxies/proxy
+sb-node            # 当前节点 / auto 实际选中 / 已保存的选择
+sb-node list       # 全部节点，* 标出当前
+sb-node test       # 逐个测延迟
+sb-node use MIN-Hy2   # 立即切换，并写入配置，重启后保持
+sb-node auto          # 回到自动组
 ```
 
-该选择只在本次运行有效，重启后回到 `auto`。
+`sb-node use` 会同时改写 `/etc/sing-box/selected` 和 `config.json` 里 selector 的 `default`，所以重启、断电都不会丢；下次 `sub-update` 更新节点时会校验该名字是否仍存在，不存在则回落到 `auto`。
 
 ## 修改分流规则
 

@@ -1,0 +1,76 @@
+#!/bin/sh
+# sb-node — inspect and switch the proxy outbound.
+#
+#   sb-node                 show the current selection
+#   sb-node list            list every node and mark the active one
+#   sb-node use <name>      switch now and remember it across restarts
+#   sb-node auto            go back to the automatic group
+#   sb-node test [name]     measure latency (default: every node)
+#
+# Talks to the Clash API on 127.0.0.1:9090 (loopback only).
+
+API=http://127.0.0.1:9090
+SEL=/etc/sing-box/selected
+CFG=/etc/sing-box/config.json
+
+die() { echo "$*" >&2; exit 1; }
+
+[ -x /usr/bin/jq ] || die "jq is required: apk add jq"
+running() { curl -sf -m 3 "$API/proxies/proxy" >/dev/null 2>&1; }
+
+running || die "sing-box is not running"
+
+current() { curl -s -m 3 "$API/proxies/proxy" | jq -r '.now'; }
+
+set_default() {
+    # persist into the generated config so a restart keeps the choice
+    [ -f "$CFG" ] || return 0
+    tmp=/tmp/sing-box.cfg.$$
+    jq --arg d "$1" '(.outbounds[] | select(.tag=="proxy").default) = $d' "$CFG" > "$tmp" \
+        && mv "$tmp" "$CFG" && chmod 600 "$CFG"
+}
+
+case "${1:-show}" in
+    show)
+        echo "current : $(current)"
+        echo "auto    : $(curl -s -m 3 "$API/proxies/auto" | jq -r '.now')"
+        [ -f "$SEL" ] && echo "saved   : $(cat "$SEL")"
+        ;;
+    list)
+        echo "current : $(current)"
+        echo
+        curl -s -m 3 "$API/proxies/proxy" | jq -r '
+            .now as $n
+            | .all[]
+            | (if . == $n then "* " else "  " end) + .'
+        ;;
+    use)
+        name="${2:-}"
+        [ -n "$name" ] || die "usage: sb-node use <name>"
+        curl -s -m 3 "$API/proxies/proxy" | jq -e --arg n "$name" '.all | index($n)' >/dev/null \
+            || die "unknown node: $name (run: sb-node list)"
+        curl -s -X PUT -d "{\"name\":\"$name\"}" "$API/proxies/proxy" >/dev/null
+        echo "$name" > "$SEL"
+        set_default "$name"
+        echo "switched to: $name (persisted)"
+        ;;
+    auto)
+        curl -s -X PUT -d '{"name":"auto"}' "$API/proxies/proxy" >/dev/null
+        echo "auto" > "$SEL"
+        set_default "auto"
+        echo "switched to: auto ($(curl -s -m 3 "$API/proxies/auto" | jq -r '.now'))"
+        ;;
+    test)
+        nodes="${2:-}"
+        if [ -z "$nodes" ]; then
+            nodes=$(curl -s -m 3 "$API/proxies/proxy" | jq -r '.all[] | select(. != "auto")')
+        fi
+        for n in $nodes; do
+            r=$(curl -s -m 8 "$API/proxies/$n/delay?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=5000")
+            printf '%-20s %s\n' "$n" "$r"
+        done
+        ;;
+    *)
+        sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+        ;;
+esac

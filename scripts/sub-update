@@ -42,18 +42,40 @@ NODES=$(jq -c '[.outbounds[]
 COUNT=$(echo "$NODES" | jq 'length')
 [ "$COUNT" -gt 0 ] || err "no usable IPv4 nodes"
 TAGS=$(echo "$NODES" | jq -c '[.[].tag]')
-# urltest ranks by latency only; hysteria2 nodes are generally far better for
-# bulk throughput on lossy links, so prefer them for the automatic group.
-HY2=$(echo "$NODES" | jq -c '[.[] | select(.type == "hysteria2") | .tag]')
-if [ "$(echo "$HY2" | jq 'length')" -gt 0 ]; then
-    AUTO=$HY2
-else
-    AUTO=$TAGS
+
+# --- automatic group -------------------------------------------------------
+# urltest ranks by latency only; a low-latency node can still deliver a few
+# KB/s. Build the auto group with an explicit preference order, so a provider
+# renaming or dropping a node type degrades instead of breaking:
+#   1. <preferred prefix> + hysteria2   (default prefix: BWG)
+#   2. any hysteria2
+#   3. preferred prefix, any type
+#   4. every node
+PREF_FILE=/etc/sing-box/prefer.txt
+PREF=$(head -n1 "$PREF_FILE" 2>/dev/null)
+[ -n "$PREF" ] || PREF=BWG
+
+pick() { echo "$NODES" | jq -c --arg p "$PREF" "$1"; }
+A1=$(pick '[.[] | select(.type=="hysteria2" and (.tag|startswith($p))) | .tag]')
+A2=$(pick '[.[] | select(.type=="hysteria2") | .tag]')
+A3=$(pick '[.[] | select(.tag|startswith($p)) | .tag]')
+AUTO=""
+for cand in "$A1" "$A2" "$A3" "$TAGS"; do
+    if [ "$(echo "$cand" | jq 'length')" -gt 0 ]; then AUTO=$cand; break; fi
+done
+[ -n "$AUTO" ] || err "no nodes for the automatic group"
+
+# manual selection survives restarts (written by sb-node)
+SEL_FILE=/etc/sing-box/selected
+DEFAULT=$(head -n1 "$SEL_FILE" 2>/dev/null)
+[ -n "$DEFAULT" ] || DEFAULT=auto
+if [ "$DEFAULT" != "auto" ] && [ "$(echo "$TAGS" | jq --arg d "$DEFAULT" 'index($d)')" = "null" ]; then
+    DEFAULT=auto
 fi
 
-jq --argjson n "$NODES" --argjson t "$TAGS" --argjson a "$AUTO" '
+jq --argjson n "$NODES" --argjson t "$TAGS" --argjson a "$AUTO" --arg d "$DEFAULT" '
   .outbounds = ([
-      {type:"selector", tag:"proxy", outbounds:(["auto"] + $t), default:"auto"},
+      {type:"selector", tag:"proxy", outbounds:(["auto"] + $t), default:$d},
       {type:"urltest", tag:"auto", outbounds:$a,
        url:"https://www.gstatic.com/generate_204", interval:"5m", tolerance:100}
     ] + $n + [{type:"direct", tag:"direct"}])' "$TPL" > "$NEW" \
